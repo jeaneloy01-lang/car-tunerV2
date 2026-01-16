@@ -1,4 +1,4 @@
--- 🚗 CAR TUNER V2 – GUI + FREIO POR BOTÃO (MECÂNICA BRASILEIRA)
+-- 🚗 CAR TUNER V2 – OTIMIZADO (SEM LAG)
 
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
@@ -7,7 +7,7 @@ local UserInputService = game:GetService("UserInputService")
 local player = Players.LocalPlayer
 
 -- =========================
--- 🎛️ GUI CAR TUNER
+-- 🎛️ GUI
 -- =========================
 local gui = Instance.new("ScreenGui", player.PlayerGui)
 gui.Name = "CarTunerGUI"
@@ -28,14 +28,14 @@ title.BackgroundColor3 = Color3.fromRGB(50,50,50)
 local accelBox = Instance.new("TextBox", frame)
 accelBox.Size = UDim2.new(0.8, 0, 0, 30)
 accelBox.Position = UDim2.new(0.1, 0, 0, 45)
-accelBox.PlaceholderText = "Aceleração (ex: 8000)"
+accelBox.PlaceholderText = "Aceleração"
 accelBox.BackgroundColor3 = Color3.fromRGB(45,45,45)
 accelBox.TextColor3 = Color3.new(1,1,1)
 
 local brakeBox = Instance.new("TextBox", frame)
 brakeBox.Size = UDim2.new(0.8, 0, 0, 30)
 brakeBox.Position = UDim2.new(0.1, 0, 0, 85)
-brakeBox.PlaceholderText = "Força do Freio"
+brakeBox.PlaceholderText = "Freio"
 brakeBox.BackgroundColor3 = Color3.fromRGB(45,45,45)
 brakeBox.TextColor3 = Color3.new(1,1,1)
 
@@ -55,41 +55,65 @@ applyBtn.MouseButton1Click:Connect(function()
 end)
 
 -- =========================
--- 🔍 PEGA O VEHICLE SEAT
+-- 🔍 CACHE DO CARRO
 -- =========================
-local function getSeat()
-	if not player.Character then return nil end
+local cachedSeat
+local cachedPowerValues = {}
+
+local function cacheCar()
+	cachedSeat = nil
+	table.clear(cachedPowerValues)
+
+	if not player.Character then return end
+
 	for _, v in pairs(workspace:GetDescendants()) do
 		if v:IsA("VehicleSeat")
 		and v.Occupant
 		and v.Occupant.Parent == player.Character then
-			return v
+			cachedSeat = v
+			break
 		end
 	end
-	return nil
+
+	if cachedSeat then
+		for _, v in pairs(cachedSeat.Parent:GetDescendants()) do
+			if v:IsA("NumberValue")
+			and (v.Name:lower():find("power") or v.Name:lower():find("torque")) then
+				table.insert(cachedPowerValues, v)
+			end
+		end
+	end
 end
 
--- =========================
--- 🚀 ACELERAÇÃO
--- =========================
-RunService.RenderStepped:Connect(function()
-	local seat = getSeat()
-	if not seat then return end
+player.CharacterAdded:Connect(function()
+	task.wait(1)
+	cacheCar()
+end)
 
-	for _, v in pairs(seat.Parent:GetDescendants()) do
-		if v:IsA("NumberValue")
-		and (v.Name:lower():find("power") or v.Name:lower():find("torque")) then
-			v.Value = targetAccel
-		end
+task.spawn(function()
+	while true do
+		cacheCar()
+		task.wait(2)
 	end
 end)
 
 -- =========================
--- 🛑 FREIO PELO BOTÃO DO JOGO
+-- 🚀 ACELERAÇÃO (LEVE)
 -- =========================
-task.wait(1)
+RunService.Heartbeat:Connect(function()
+	if not cachedSeat then return end
+	for _, v in pairs(cachedPowerValues) do
+		v.Value = targetAccel
+	end
+end)
 
+-- =========================
+-- 🛑 FREIO POR BOTÃO
+-- =========================
+local braking = false
 local brakeButton
+
+task.wait(1)
 for _, v in pairs(player.PlayerGui:GetDescendants()) do
 	if v:IsA("TextButton") and v.Name == "Brake" then
 		brakeButton = v
@@ -97,17 +121,13 @@ for _, v in pairs(player.PlayerGui:GetDescendants()) do
 	end
 end
 
-local braking = false
-
 local function applyBrake(state)
-	local seat = getSeat()
-	if not seat then return end
-
+	if not cachedSeat then return end
 	if state then
-		seat.Throttle = 0
-		seat.BrakeTorque = targetBrake
+		cachedSeat.Throttle = 0
+		cachedSeat.BrakeTorque = targetBrake
 	else
-		seat.BrakeTorque = 0
+		cachedSeat.BrakeTorque = 0
 	end
 end
 
@@ -127,14 +147,8 @@ if brakeButton then
 	end)
 end
 
--- =========================
--- 🧯 FAILSAFE (NUNCA TRAVA)
--- =========================
 RunService.Heartbeat:Connect(function()
-	if not braking then
-		local seat = getSeat()
-		if seat then
-			seat.BrakeTorque = 0
-		end
+	if cachedSeat and not braking then
+		cachedSeat.BrakeTorque = 0
 	end
 end)
